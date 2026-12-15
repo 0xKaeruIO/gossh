@@ -17,4 +17,5 @@
 _output/
 
 TODO.md
-
+.direnv
+temp

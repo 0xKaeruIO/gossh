@@ -43,13 +43,13 @@ func (c *Client) pushFileOrDirV2(
 	defer session.Close()
 
 	if !util.IsDir(srcFile) {
-		return pushFileV2(session, srcFile, dstDir, host)
+		return c.pushFileV2(session, srcFile, dstDir, host)
 	}
 
-	return pushDirV2(session, srcFile, dstDir, host)
+	return c.pushDirV2(session, srcFile, dstDir, host)
 }
 
-func pushFileV2(session *ssh.Session, src, dest, host string) error {
+func (c *Client) pushFileV2(session *ssh.Session, src, dest, host string) error {
 	go func() {
 		w, err := session.StdinPipe()
 		if err != nil {
@@ -64,7 +64,7 @@ func pushFileV2(session *ssh.Session, src, dest, host string) error {
 			return
 		}
 
-		if err := createFile(w, host, src, fileinfo); err != nil {
+		if err := c.createFile(w, host, src, fileinfo); err != nil {
 			log.Debugf("%s: failed to create file, file: %s, error: %v", host, src, err)
 		}
 	}()
@@ -72,7 +72,7 @@ func pushFileV2(session *ssh.Session, src, dest, host string) error {
 	return session.Run("scp -rt " + dest)
 }
 
-func pushDirV2(session *ssh.Session, src, dest, host string) error {
+func (c *Client) pushDirV2(session *ssh.Session, src, dest, host string) error {
 	go func() {
 		w, err := session.StdinPipe()
 		if err != nil {
@@ -89,7 +89,7 @@ func pushDirV2(session *ssh.Session, src, dest, host string) error {
 
 		fmt.Fprintln(w, PushBeginFolder+getMode(fileinfo), PushBeginEndFolder, fileinfo.Name())
 
-		if err := walkDir(w, src, host); err != nil {
+		if err := c.walkDir(w, src, host); err != nil {
 			log.Debugf("%s: failed to walk dir, dir: %s, error: %v", host, src, err)
 			return
 		}
@@ -100,7 +100,7 @@ func pushDirV2(session *ssh.Session, src, dest, host string) error {
 	return session.Run("scp -rt " + dest)
 }
 
-func walkDir(w io.WriteCloser, dir, host string) error {
+func (c *Client) walkDir(w io.WriteCloser, dir, host string) error {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -118,13 +118,13 @@ func walkDir(w io.WriteCloser, dir, host string) error {
 		if file.IsDir() {
 			fmt.Fprintln(w, PushBeginFolder+getMode(fileinfo), PushBeginEndFolder, name)
 
-			if err := walkDir(w, path, host); err != nil {
+			if err := c.walkDir(w, path, host); err != nil {
 				return err
 			}
 
 			fmt.Fprintln(w, PushEndFolder)
 		} else {
-			if err := createFile(w, host, path, fileinfo); err != nil {
+			if err := c.createFile(w, host, path, fileinfo); err != nil {
 				return err
 			}
 		}
@@ -133,7 +133,7 @@ func walkDir(w io.WriteCloser, dir, host string) error {
 	return nil
 }
 
-func createFile(w io.WriteCloser, host, path string, fileinfo fs.FileInfo) error {
+func (c *Client) createFile(w io.WriteCloser, host, path string, fileinfo fs.FileInfo) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -142,7 +142,7 @@ func createFile(w io.WriteCloser, host, path string, fileinfo fs.FileInfo) error
 
 	fmt.Fprintln(w, PushBeginFile+getMode(fileinfo), fileinfo.Size(), fileinfo.Name())
 
-	if _, err := io.Copy(w, f); err != nil {
+	if _, err := io.Copy(w, c.trackReader(f, host, fileinfo.Name(), fileinfo.Size())); err != nil {
 		return err
 	}
 

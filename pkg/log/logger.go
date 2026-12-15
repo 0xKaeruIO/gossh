@@ -34,7 +34,12 @@ type Fields map[string]interface{}
 
 // Logger ...
 type Logger struct {
-	Out        io.Writer
+	Out io.Writer
+	// Screen and File are the two parts of Out, used when the output of a host
+	// has been streamed to the screen and only needs to be fully written to
+	// the file. File is nil if no output file.
+	Screen     io.Writer
+	File       io.Writer
 	Verbose    bool
 	JSONFormat bool
 	Condense   bool
@@ -45,6 +50,7 @@ type Logger struct {
 func New() *Logger {
 	return &Logger{
 		Out:        os.Stdout,
+		Screen:     os.Stdout,
 		Verbose:    false,
 		JSONFormat: false,
 		Condense:   false,

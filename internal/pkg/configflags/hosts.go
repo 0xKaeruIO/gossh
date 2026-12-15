@@ -33,6 +33,10 @@ import (
 	"github.com/windvalley/gossh/pkg/util"
 )
 
+// defaultInventoryFile is the inventory file automatically used when it
+// exists in the current directory and no inventory is specified.
+const defaultInventoryFile = "hosts.txt"
+
 const (
 	flagHostsFile     = "hosts.inventory"
 	flagHostsPort     = "hosts.port"
@@ -96,6 +100,10 @@ func (h *Hosts) AddFlagsTo(fs *pflag.FlagSet) {
 
 // Complete ...
 func (h *Hosts) Complete() error {
+	if h.Inventory == "" && util.FileExists(defaultInventoryFile) {
+		h.Inventory = defaultInventoryFile
+	}
+
 	excludes := make([]string, 0)
 
 	for _, s := range h.Excludes {

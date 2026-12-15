@@ -51,8 +51,9 @@ go.build.%:
 	$(eval GO_BIN_EXT = $(if $(findstring windows,${OS}),.exe,))
 	@echo "==========> Building binary '${COMMAND}${GO_BIN_EXT}' ${VERSION} for ${OS} ${ARCH}"
 	@mkdir -p ${OUTPUT_DIR}/bins
-	@CGO_ENABLED=0 GOOS=${OS} GOARCH=${ARCH} ${GO} build ${GO_BUILD_FLAGS} -o ${OUTPUT_DIR}/bins/${COMMAND}${GO_BIN_EXT}-${VERSION}-${OS}-${ARCH} ${ROOT_PACKAGE}/cmd/${COMMAND}
-	@echo "${OUTPUT_DIR}/bins/${COMMAND}${GO_BIN_EXT}-${VERSION}-${OS}-${ARCH}"
+	@CGO_ENABLED=0 GOOS=${OS} GOARCH=${ARCH} ${GO} build ${GO_BUILD_FLAGS} -o ${OUTPUT_DIR}/bins/${COMMAND} ${ROOT_PACKAGE}/cmd/${COMMAND}
+	@echo "${OUTPUT_DIR}/bins/${COMMAND}"
+	@upx --lzma --best ${OUTPUT_DIR}/bins/${COMMAND}
 
 .PHONY: go.build
 go.build: go.tidy $(addprefix go.build., $(addprefix ${PLATFORM}., ${BINS}))

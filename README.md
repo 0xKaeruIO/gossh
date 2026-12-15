@@ -9,35 +9,35 @@
 [![Release Download Total](https://img.shields.io/github/downloads/windvalley/gossh/total)](https://github.com/windvalley/gossh/releases)
 [![LICENSE](https://img.shields.io/github/license/windvalley/gossh)](LICENSE)
 
-Gossh is a high-performance and high-concurrency ssh tool written in Go.
-It can efficiently manage tens of thousands of Linux server clusters.
-It is 10 times faster than `Ansible`.
-If you need much more performance and better ease of use, you will love `gossh`.
+Gossh 是一个用 Go 编写的高性能、高并发 ssh 工具。
+它可以高效地管理数以万计的 Linux 服务器集群。
+它比 `Ansible` 快 10 倍。
+如果你需要更高的性能和更好的易用性,你一定会喜欢上 `gossh`。
 
-Feel free to open a new issue if you have any issues, questions or suggestions about this project.
+如果你对本项目有任何问题、疑问或建议,欢迎随时提交 issue。
 
-## 💝 Features
+## 💝 功能特性
 
-- Four kinds of ssh tasks:  
-  `command`: Execute commands on target hosts.  
-  `script`: Execute a local shell script on target hosts.  
-  `push`: Copy local files and dirs to target hosts.  
-  `fetch`: Copy files and dirs from target hosts to local.
+- 四种 ssh 任务类型:
+  `command`: 在目标主机上执行命令。
+  `script`: 在目标主机上执行本地 shell 脚本。
+  `push`: 将本地文件和目录复制到目标主机。
+  `fetch`: 将文件和目录从目标主机复制到本地。
 
-- Auto detect following authentication methods for the login user(default `$USER`):  
-  `Password`: from inventory file, or from flag `-k/--auth.ask-pass`,`-p/--auth.password`,`-a/--auth.pass-file`, or from configuration file.  
-  `Pubkey Authentication`: by identity files(default `~/.ssh/id_rsa`), also include that with passphrase.  
-  `SSH-Agent Authentication`: through the system environment variable `$SSH_AUTH_SOCK`.  
-  If the above three authentication methods are valid at the same time, the priority order is: `SSH-Agent` > `Pubkey` > `Password`.
+- 自动检测登录用户(默认为 `$USER`)的以下认证方式:
+  `密码认证`: 来自 inventory 文件,或来自参数 `-k/--auth.ask-pass`、`-p/--auth.password`、`-a/--auth.pass-file`,或来自配置文件。
+  `公钥认证`: 通过 identity 文件(默认为 `~/.ssh/id_rsa`),也包括带 passphrase 的情况。
+  `SSH-Agent 认证`: 通过系统环境变量 `$SSH_AUTH_SOCK`。
+  如果以上三种认证方式同时有效,优先级顺序为: `SSH-Agent` > `Pubkey` > `Password`。
 
-- Provide the target hosts by:  
-  Hosts/host-patterns/host-group-names as positional arguments separated by space.  
-  Inventory file by flag `-i/--hosts.inventory` or from configuration file.
+- 通过以下方式提供目标主机:
+  以空格分隔的主机/主机模式/主机组名作为位置参数。
+  通过参数 `-i/--hosts.inventory` 指定 inventory 文件,或从配置文件中读取。
 
-- Exclude target hosts by flag `-E/--hosts.excludes` (or `hosts.excludes` in the configuration file) with IP, hostname, alias, host pattern or host group, e.g. `-E 192.168.3.165,192.168.3.[166-168],webserver`.
+- 通过参数 `-E/--hosts.excludes`(或配置文件中的 `hosts.excludes`)排除目标主机,支持 IP、主机名、别名、主机模式或主机组,例如: `-E 192.168.3.165,192.168.3.[166-168],webserver`。
 
-- Expand host patterns that from positional arguments or a inventory file to host list.
-  Supported host patterns e.g.:
+- 将来自位置参数或 inventory 文件的主机模式展开为主机列表。
+  支持的主机模式示例:
 
   ```text
   10.16.0.[1-10]
@@ -45,8 +45,8 @@ Feel free to open a new issue if you have any issues, questions or suggestions a
   foo[01-03,06,12-16].idc[1-3].[beijing,wuhan].bar.com
   ```
 
-- Allow adding variables to inventory file.  
-  Available variables: `host`, `port`, `user`, `password`, `keys`, `passphrase`. E.g.:
+- 允许在 inventory 文件中添加变量。
+  可用变量: `host`、`port`、`user`、`password`、`keys`、`passphrase`。例如:
 
   ```text
   alias_name_node1 host=node1.sre.im
@@ -54,18 +54,18 @@ Feel free to open a new issue if you have any issues, questions or suggestions a
   node3.sre.im user=vagrant password=GOSSH-AES256:9cfe499133b69a6c7fc62b5b6ba72d3d8dfb4d0e7987170a40c5d50bb5d71e19
   ```
 
-- Group hosts in inventory file. E.g.:
+- 在 inventory 文件中对主机进行分组。例如:
 
   ```text
-  # no group hosts
+  # 无分组主机
   node1.sre.im
 
-  # group hosts
+  # 分组主机
   [webserver]
   node2.sre.im port=6022
   node3.sre.im
 
-  # host variables for group webserver
+  # webserver 组的主机变量
   [webserver:vars]
   port=8022
   user=zhangsan
@@ -74,54 +74,53 @@ Feel free to open a new issue if you have any issues, questions or suggestions a
   [dbserver]
   db[1-3].sre.im
 
-  # group project1 has hosts that from both group webserver and dbserver
+  # project1 组包含 webserver 组和 dbserver 组的主机
   [project1:children]
   webserver
   dbserver
   ```
 
-- Use `sudo` to run as other user(default `root`) to execute the commands/shell-script or fetch files/dirs.
+- 使用 `sudo` 以其他用户(默认为 `root`)身份执行命令/shell 脚本或拉取文件/目录。
 
-- Specify i18n environment variable value while executing commands or a shell script to help keep the language of the outputs consistent. For example: `zh_CN.UTF-8`, `en_US.UTF-8`.
+- 在执行命令或 shell 脚本时指定 i18n 环境变量值,以帮助保持输出语言的一致性。例如: `zh_CN.UTF-8`、`en_US.UTF-8`。
 
-- Three kinds of timeout in seconds:  
-  Connecting to each target host (default `10`).  
-  Subcommand `command`, `script`, `push`, `fetch` for each target host.  
-  The entire `gossh` task.
+- 三种超时时间(单位:秒):
+  连接每个目标主机的超时(默认为 `10`)。
+  子命令 `command`、`script`、`push`、`fetch` 针对每个目标主机的超时。
+  整个 `gossh` 任务的超时。
 
-- Output to a file or screen or a file and screen at the same time.  
-  Colorful output, json format output, verbose(debug) output, and silent output.
+- 输出到文件、屏幕,或同时输出到文件和屏幕。
+  支持彩色输出、json 格式输出、verbose(调试)输出和静默输出。
 
-- High-performance and high-concurrency. Customize the number of concurrent connections (default `1`).
+- 高性能、高并发。可自定义并发连接数(默认为 `1`)。
 
-- SSH Proxy can be specified to connect to the target hosts.
+- 可指定 SSH 代理来连接目标主机。
 
-- Provides subcommand `vault` to encrypt/decrypt confidential information
-  such as password or passphrase without compromising security.
+- 提供子命令 `vault` 用于加密/解密密码或 passphrase 等机密信息,且不损害安全性。
 
-- Support the detection of dangerous commands that will be executed on target hosts, and allow users to customize a blacklist of commands.
+- 支持检测将在目标主机上执行的危险命令,并允许用户自定义命令黑名单。
 
-- For ease of use, it supports config file. You can write flags that are not frequently changed into the config file, so you don't need to laboriously specify these flags on the command line. If the flag in both command line and config file, flag that from command line takes precedence over the other.  
-  The default config file is `$PWD/.gossh.yaml` or `$HOME/.gossh.yaml`, and `$PWD/.gossh.yaml` has a higher priority. Note that the config file is optional, that is, there can be no config file.
+- 为了便于使用,支持配置文件。你可以将不常改动的参数写入配置文件,这样就不需要在命令行上费力地指定这些参数。如果命令行和配置文件中都存在同一参数,命令行中的参数优先。
+  默认配置文件为 `$PWD/.gossh.yaml` 或 `$HOME/.gossh.yaml`,其中 `$PWD/.gossh.yaml` 优先级更高。注意配置文件是可选的,即可以没有配置文件。
 
-- Provides subcommand `config` to help generate configuration file in easy way.
+- 提供子命令 `config` 以便捷地生成配置文件。
 
-## 🛠 Installation
+## 🛠 安装
 
-Prebuilt binaries for macOS and Linux can be downloaded from the [GitHub releases page](https://github.com/windvalley/gossh/releases).
+macOS 和 Linux 的预编译二进制文件可以从 [GitHub releases 页面](https://github.com/windvalley/gossh/releases) 下载。
 
-Also you can install `gossh` by compiling:
+你也可以通过编译源码的方式安装 `gossh`:
 
 ```sh
 $ git clone --depth 1 https://github.com/windvalley/gossh
 
 $ cd gossh
 
-# Note: need to install Go environment first.
+# 注意: 需要先安装 Go 环境。
 $ make && make install
 ```
 
-## 📜 Usage
+## 📜 使用方法
 
 ```text
 $ gossh -h
@@ -187,19 +186,19 @@ Flags:
 Use "gossh [command] --help" for more information about a command.
 ```
 
-## 🚀 Performance
+## 🚀 性能对比
 
-Client server: `4vCPUs` and `8GiB`
+客户端服务器: `4vCPUs` 和 `8GiB` 内存
 
-Target servers: `hosts.list` contains `936` servers distributed in `86` different IDCs across the country.
+目标服务器: `hosts.list` 包含分布在全国 `86` 个不同 IDC 机房的 `936` 台服务器。
 
 **Ansible:**
 
 ```sh
-$ time ansible all -i hosts.list -m command -a "uptime" -f 100 -k
+time ansible all -i hosts.list -m command -a "uptime" -f 100 -k
 ```
 
-Output:
+输出:
 
 ```text
 ...
@@ -212,10 +211,10 @@ sys     1m24.263s
 **Gossh:**
 
 ```sh
-$ time gossh command -i hosts.list -e "uptime" -c 100 -k
+time gossh command -i hosts.list -e "uptime" -c 100 -k
 ```
 
-Output:
+输出:
 
 ```text
 ...
@@ -227,36 +226,36 @@ user    0m13.529s
 sys     0m0.592s
 ```
 
-## 📄 Documentation
+## 📄 文档
 
-- [Configuration](docs/config.md)
+- [配置文件](docs/config.md)
 - [Inventory](docs/inventory.md)
-- [Authentication](docs/authentication.md)
+- [认证](docs/authentication.md)
 - [Command](docs/command.md)
 - [Script](docs/script.md)
 - [Push](docs/push.md)
 - [Fetch](docs/fetch.md)
 - [Vault](docs/vault.md)
 
-## 📝 Changelog
+## 📝 更新日志
 
 [CHANGELOG](CHANGELOG.md)
 
-## ✨ Contributing
+## ✨ 贡献
 
-I actively welcome your pull requests, please follow the steps below:
+我积极欢迎你的 pull request,请按照以下步骤操作:
 
-1. Open a new issue at [gossh/issues](https://github.com/windvalley/gossh/issues).
+1. 在 [gossh/issues](https://github.com/windvalley/gossh/issues) 提交一个新的 issue。
 
-2. Fork the repo and create your branch from `main`.
+2. Fork 本仓库,并从 `main` 分支创建你自己的分支。
 
-3. Do the changes in your fork.
+3. 在你的 fork 中进行修改。
 
-4. Send a pull request.
+4. 提交 pull request。
 
-> Note: Any contributions you make will be under the [MIT](LICENSE) Software License.
+> 注意: 你所做的任何贡献都将遵循 [MIT](LICENSE) 软件许可证。
 
-## ⚖️ License
+## ⚖️ 许可证
 
-This project is under the MIT License.
-See the [LICENSE](LICENSE) file for the full license text.
+本项目采用 MIT 许可证。
+完整的许可证文本请参见 [LICENSE](LICENSE) 文件。

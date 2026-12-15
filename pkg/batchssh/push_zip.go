@@ -3,6 +3,7 @@ package batchssh
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"github.com/windvalley/gossh/pkg/log"
 )
 
-func pushZipFile(
+func (c *Client) pushZipFile(
 	ftpC *sftp.Client,
 	srcZipFile, srcFileName, dstDir, host string,
 	allowOverwrite bool,
@@ -23,7 +24,13 @@ func pushZipFile(
 		srcZipFile = strings.Replace(srcZipFile, "~", homeDir, 1)
 	}
 
-	content, err := os.ReadFile(srcZipFile)
+	srcZip, err := os.Open(srcZipFile)
+	if err != nil {
+		return nil, err
+	}
+	defer srcZip.Close()
+
+	srcZipStat, err := srcZip.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -53,8 +60,9 @@ func pushZipFile(
 		return nil, err
 	}
 
-	_, err = file.Write(content)
+	_, err = io.Copy(file, c.trackReader(srcZip, host, srcFileName+" (zip)", srcZipStat.Size()))
 	if err != nil {
+		file.Close()
 		return nil, err
 	}
 

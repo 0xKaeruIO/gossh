@@ -57,27 +57,26 @@ func Init(logfile string, json, verbose, quiet, condense bool) {
 		std.Condense = true
 	}
 
+	if quiet {
+		std.Screen = io.Discard
+	}
+
+	std.Out = std.Screen
+
 	if logfile != "" {
 		//nolint:mnd
 		f, err := os.OpenFile(logfile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 		if err != nil {
 			errMsg := color.YellowString(fmt.Sprintf("Warning: Failed to write log to %s: %v\n", logfile, err))
 			println(errMsg)
+		} else {
+			std.File = f
 
 			if quiet {
-				std.Out = io.Discard
-			}
-		} else {
-			if !quiet {
-				mw := io.MultiWriter(os.Stdout, f)
-				std.Out = mw
-			} else {
 				std.Out = f
+			} else {
+				std.Out = io.MultiWriter(os.Stdout, f)
 			}
-		}
-	} else {
-		if quiet {
-			std.Out = io.Discard
 		}
 	}
 }

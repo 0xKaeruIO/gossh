@@ -3,6 +3,7 @@ package batchssh
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,7 +23,7 @@ func (c *Client) fetchFileOrDir(
 	}
 
 	if !fStat.IsDir() {
-		err = fetchFile(ftpC, srcFile, dstDir, host)
+		err = c.fetchFile(ftpC, srcFile, dstDir, host)
 		if err != nil {
 			return err
 		}
@@ -36,7 +37,10 @@ func (c *Client) fetchFileOrDir(
 	}
 
 	localFilePath := path.Join(dstDir, filepath.Base(srcFile))
-	err = os.MkdirAll(localFilePath, fStat.Mode().Perm())
+	// Keep the remote permissions, but the owner must be able to write the
+	// fetched files into the dir.
+	//nolint:mnd
+	err = os.MkdirAll(localFilePath, fStat.Mode().Perm()|0o700)
 	if err != nil {
 		return fmt.Errorf("make local dir '%s' failed: %v", localFilePath, err)
 	}
@@ -51,7 +55,7 @@ func (c *Client) fetchFileOrDir(
 				return fmt.Errorf("%s: fetchFileOrDir '%s' failed, error: %v", host, remoteFilePath, err)
 			}
 		} else {
-			err = fetchFile(ftpC, remoteFilePath, localFilePath, host)
+			err = c.fetchFile(ftpC, remoteFilePath, localFilePath, host)
 			if err != nil {
 				return fmt.Errorf("%s: fetchFile '%s' failed, error: %v", host, localFilePath, err)
 			}
@@ -61,7 +65,7 @@ func (c *Client) fetchFileOrDir(
 	return nil
 }
 
-func fetchFile(
+func (c *Client) fetchFile(
 	ftpC *sftp.Client,
 	srcFile, dstDir, host string,
 ) error {
@@ -93,7 +97,8 @@ func fetchFile(
 	}
 	defer localFile.Close()
 
-	_, err = remoteFile.WriteTo(localFile)
+	// io.Copy still uses the concurrent remoteFile.WriteTo.
+	_, err = io.Copy(c.trackWriter(localFile, host, srcFileBasename, stat.Size()), remoteFile)
 	if err != nil {
 		return fmt.Errorf("write content to local file '%s' failed: %w", dstFile, err)
 	}

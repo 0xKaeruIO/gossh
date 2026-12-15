@@ -3,6 +3,7 @@ package batchssh
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,6 +38,8 @@ func (c *Client) fetchFileWithZip(
 
 	log.Debugf("%s: start to zip '%s'", host.Host, srcFile)
 
+	c.startStep(host.Host, "zipping "+srcFileName)
+
 	timeStart := time.Now()
 
 	_, err = c.executeCmd(
@@ -64,7 +67,7 @@ fi`,
 
 	log.Debugf("%s: zip '%s' cost %s", host.Host, srcFile, time.Since(timeStart))
 
-	if err = fetchZipFile(ftpC, zippedFileFullpath, dstDir); err != nil {
+	if err = c.fetchZipFile(ftpC, zippedFileFullpath, dstDir, host.Host, srcFile); err != nil {
 		return fmt.Errorf("%s: fetch zip file '%s' failed: %s", host.Host, zippedFileFullpath, err)
 	}
 	log.Debugf("%s: fetched zip file '%s'", host.Host, zippedFileFullpath)
@@ -101,9 +104,9 @@ fi`,
 	return nil
 }
 
-func fetchZipFile(
+func (c *Client) fetchZipFile(
 	ftpC *sftp.Client,
-	srcZipFile, dstDir string,
+	srcZipFile, dstDir, host, srcFile string,
 ) error {
 	srcZipFileName := filepath.Base(srcZipFile)
 	dstZipFile := path.Join(dstDir, srcZipFileName)
@@ -128,7 +131,13 @@ func fetchZipFile(
 	}
 	defer zipFile.Close()
 
-	_, err = file.WriteTo(zipFile)
+	size := UnknownSize
+	if stat, err1 := file.Stat(); err1 == nil {
+		size = stat.Size()
+	}
+
+	// io.Copy still uses the concurrent file.WriteTo.
+	_, err = io.Copy(c.trackWriter(zipFile, host, filepath.Base(srcFile)+" (zip)", size), file)
 	if err != nil {
 		return err
 	}

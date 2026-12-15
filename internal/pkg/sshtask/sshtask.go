@@ -139,6 +139,12 @@ type Task struct {
 	taskOutput   chan taskResult
 	detailOutput chan detailResult
 
+	// streamer prints the output of commands in real time, nil if disabled.
+	streamer *streamer
+
+	// progress shows the progress of file transfers, nil if disabled.
+	progress *transferProgress
+
 	err error
 }
 
@@ -172,8 +178,16 @@ func (t *Task) SSH(host *batchssh.Host) (string, error) {
 	case ScriptTask:
 		return t.sshClient.ExecuteScript(host, t.scriptFile, t.dstDir, lang, runAs, sudo, t.remove, t.allowOverwrite)
 	case PushTask:
+		if t.progress != nil {
+			defer t.progress.hostDone(host.Host)
+		}
+
 		return t.sshClient.PushFiles(host, t.pushFiles.files, t.pushFiles.zipFiles, t.dstDir, t.allowOverwrite, t.enableZip)
 	case FetchTask:
+		if t.progress != nil {
+			defer t.progress.hostDone(host.Host)
+		}
+
 		hosts, err := t.getAllHosts()
 		if err != nil {
 			return "", err
@@ -196,21 +210,45 @@ func (t *Task) Start() {
 		t.batchRunSSH()
 	}()
 
-	taskTimeout := t.configFlags.Timeout.Task
-	if taskTimeout > 0 {
-		go func() {
-			time.Sleep(time.Duration(taskTimeout) * time.Second)
-			log.Warnf(
-				"task timeout, taskID: %s, timeout value: %d seconds",
-				t.id,
-				taskTimeout,
-			)
-			close(t.detailOutput)
-			close(t.taskOutput)
-		}()
+	// The output channels are only closed by the sender above. On task
+	// timeout, handleOutput just stops receiving, closing them here would make
+	// the still running sender panic.
+	var taskTimeout <-chan time.Time
+	if timeout := t.configFlags.Timeout.Task; timeout > 0 {
+		taskTimeout = time.After(time.Duration(timeout) * time.Second)
 	}
 
-	t.handleOutput()
+	t.handleOutput(taskTimeout)
+
+	if t.progress != nil {
+		t.progress.finish()
+	}
+}
+
+// setupRealtimeOutput enables the realtime output of commands and the progress
+// of file transfers when they are shown on a terminal. The realtime output of
+// commands only works with a single concurrency, so that the outputs of the
+// hosts are not interleaved.
+func (t *Task) setupRealtimeOutput() {
+	output := t.configFlags.Output
+	if output.JSON || output.Quiet {
+		return
+	}
+
+	switch t.taskType {
+	case CommandTask, ScriptTask:
+		if t.configFlags.Run.Concurrency == 1 && !output.Condense && term.IsTerminal(int(os.Stdout.Fd())) {
+			t.streamer = newStreamer()
+		}
+	case PushTask:
+		if term.IsTerminal(int(os.Stderr.Fd())) {
+			t.progress = newTransferProgress("push")
+		}
+	case FetchTask:
+		if term.IsTerminal(int(os.Stderr.Fd())) {
+			t.progress = newTransferProgress("fetch")
+		}
+	}
 }
 
 //nolint:gocyclo
@@ -255,7 +293,7 @@ func (t *Task) batchRunSSH() {
 			t.err = errors.New("need flag '-d/--dest-path' or '-l/--hosts.list'")
 		} else {
 			if !util.DirExists(t.dstDir) {
-				if err := os.MkdirAll(t.dstDir, os.ModeDir); err != nil {
+				if err := os.MkdirAll(t.dstDir, os.ModePerm); err != nil {
 					util.PrintErrExit(err)
 				}
 			}
@@ -277,6 +315,8 @@ func (t *Task) batchRunSSH() {
 
 	t.setDefaultSSHAuthMethods()
 
+	t.setupRealtimeOutput()
+
 	t.buildSSHClient()
 
 	allHosts, err := t.getAllHosts()
@@ -286,6 +326,20 @@ func (t *Task) batchRunSSH() {
 	}
 
 	log.Debugf("Got target hosts, count: %d", len(allHosts))
+
+	if t.progress != nil {
+		var total int64
+		if t.taskType == PushTask {
+			files := t.pushFiles.files
+			if t.enableZip {
+				files = t.pushFiles.zipFiles
+			}
+
+			total = localFilesSize(files) * int64(len(allHosts))
+		}
+
+		t.progress.run(len(allHosts), total)
+	}
 
 	result := t.sshClient.BatchRun(allHosts, t)
 	successCount, failedCount := 0, 0
@@ -304,6 +358,10 @@ func (t *Task) batchRunSSH() {
 		}
 	}
 
+	if t.progress != nil {
+		t.progress.finish()
+	}
+
 	elapsed := time.Since(timeNow).Seconds()
 
 	t.taskOutput <- taskResult{
@@ -314,8 +372,33 @@ func (t *Task) batchRunSSH() {
 	}
 }
 
-func (t *Task) handleOutput() {
-	for res := range t.detailOutput {
+func (t *Task) handleOutput(taskTimeout <-chan time.Time) {
+	for {
+		var (
+			res detailResult
+			ok  bool
+		)
+
+		select {
+		case res, ok = <-t.detailOutput:
+		case <-taskTimeout:
+			log.Warnf(
+				"task timeout, taskID: %s, timeout value: %d seconds",
+				t.id,
+				t.configFlags.Timeout.Task,
+			)
+
+			return
+		}
+
+		if !ok {
+			break
+		}
+
+		// The output that has been streamed to the screen needs not to be
+		// printed again.
+		streamed := t.streamer != nil && t.streamer.finish(res.hostname, res.output)
+
 		// Fix the problem of special characters ^M appearing at the end of
 		// the line break when writing files in text format.
 		outputNoR := strings.ReplaceAll(res.output, "\r\n", "\n")
@@ -336,7 +419,7 @@ func (t *Task) handleOutput() {
 			"hostname": res.hostname,
 			"status":   res.status,
 			"output":   output,
-		})
+		}).Streamed(streamed)
 
 		if res.status == batchssh.SuccessIdentifier {
 			contextLogger.Infof("success")
@@ -820,31 +903,30 @@ func (t *Task) getInventoryHosts() ([]*inventory.Host, error) {
 }
 
 func (t *Task) buildSSHClient() {
-	var sshClient *batchssh.Client
-
-	if t.configFlags.Proxy.Server != "" {
-		proxyAuths := t.getProxySSHAuthMethods()
-
-		sshClient = batchssh.NewClient(
-			batchssh.WithConnTimeout(time.Duration(t.configFlags.Timeout.Conn)*time.Second),
-			batchssh.WithCommandTimeout(time.Duration(t.configFlags.Timeout.Command)*time.Second),
-			batchssh.WithConcurrency(t.configFlags.Run.Concurrency),
-			batchssh.WithProxyServer(
-				t.configFlags.Proxy.Server,
-				t.configFlags.Proxy.User,
-				t.configFlags.Proxy.Port,
-				proxyAuths,
-			),
-		)
-	} else {
-		sshClient = batchssh.NewClient(
-			batchssh.WithConnTimeout(time.Duration(t.configFlags.Timeout.Conn)*time.Second),
-			batchssh.WithCommandTimeout(time.Duration(t.configFlags.Timeout.Command)*time.Second),
-			batchssh.WithConcurrency(t.configFlags.Run.Concurrency),
-		)
+	options := []func(*batchssh.Client){
+		batchssh.WithConnTimeout(time.Duration(t.configFlags.Timeout.Conn) * time.Second),
+		batchssh.WithCommandTimeout(time.Duration(t.configFlags.Timeout.Command) * time.Second),
+		batchssh.WithConcurrency(t.configFlags.Run.Concurrency),
 	}
 
-	t.sshClient = sshClient
+	if t.configFlags.Proxy.Server != "" {
+		options = append(options, batchssh.WithProxyServer(
+			t.configFlags.Proxy.Server,
+			t.configFlags.Proxy.User,
+			t.configFlags.Proxy.Port,
+			t.getProxySSHAuthMethods(),
+		))
+	}
+
+	if t.streamer != nil {
+		options = append(options, batchssh.WithOutputHandler(t.streamer.write))
+	}
+
+	if t.progress != nil {
+		options = append(options, batchssh.WithProgress(t.progress))
+	}
+
+	t.sshClient = batchssh.NewClient(options...)
 }
 
 func (t *Task) setDefaultSSHAuthMethods() {

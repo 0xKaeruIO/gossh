@@ -45,6 +45,9 @@ const (
 type entry struct {
 	Logger *Logger
 	Data   Fields
+
+	// streamed means the output of the host has been streamed to the screen.
+	streamed bool
 }
 
 func newEntry(logger *Logger) *entry {
@@ -52,6 +55,14 @@ func newEntry(logger *Logger) *entry {
 		Logger: logger,
 		Data:   make(Fields),
 	}
+}
+
+// Streamed marks that the output of the host has been streamed to the screen,
+// so the screen only shows the status line, while the output file still gets
+// the full output.
+func (e *entry) Streamed(streamed bool) *entry {
+	e.streamed = streamed
+	return e
 }
 
 func (e *entry) print(colorName colorType) {
@@ -84,24 +95,46 @@ func (e *entry) print(colorName colorType) {
 					e.Data["status"],
 					e.Data["output"],
 				)
+
+				if e.streamed {
+					brief := fmt.Sprintf("%s | %s | %s\n",
+						e.Data["hostname"],
+						e.Data["time"],
+						e.Data["status"],
+					)
+
+					write(e.Logger.Screen, colorize(brief, colorName))
+
+					if e.Logger.File != nil {
+						write(e.Logger.File, colorize(entry, colorName))
+					}
+
+					return
+				}
 			}
 		}
 
 		if !e.Logger.Condense {
-			switch colorName {
-			case green:
-				entry = color.GreenString(entry)
-			case red:
-				entry = color.RedString(entry)
-			case yellow:
-				entry = color.YellowString(entry)
-			case magenta:
-				entry = color.MagentaString(entry)
-			}
+			entry = colorize(entry, colorName)
 		}
 	}
 
-	fmt.Fprintln(e.Logger.Out, entry)
+	write(e.Logger.Out, entry)
+}
+
+func colorize(s string, colorName colorType) string {
+	switch colorName {
+	case green:
+		return color.GreenString(s)
+	case red:
+		return color.RedString(s)
+	case yellow:
+		return color.YellowString(s)
+	case magenta:
+		return color.MagentaString(s)
+	}
+
+	return s
 }
 
 // Debugf ...

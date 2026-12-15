@@ -86,6 +86,13 @@ Find more information at: https://github.com/windvalley/gossh`,
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
+	lang, args := parseHelpLang(os.Args[1:])
+	if lang == helpLangZH {
+		localizeHelpZH(rootCmd)
+	}
+
+	rootCmd.SetArgs(args)
+
 	cobra.CheckErr(rootCmd.Execute())
 }
 

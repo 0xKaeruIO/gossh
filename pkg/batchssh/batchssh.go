@@ -42,7 +42,6 @@ import (
 
 const (
 	exportLangPattern = "export LANG=%s;export LC_ALL=%s;export LANGUAGE=%s;"
-
 	// SuccessIdentifier for result output.
 	SuccessIdentifier = "SUCCESS"
 	// FailedIdentifier for result output.
@@ -67,6 +66,13 @@ type Client struct {
 	CommandTimeout time.Duration
 	Concurrency    int
 	Proxy          *Proxy
+
+	// OutputHandler receives the output of the commands of each host in real
+	// time, if not nil.
+	OutputHandler func(host string, data []byte)
+
+	// Progress receives the progress of the file transfers, if not nil.
+	Progress Progress
 }
 
 // Proxy server.
@@ -290,7 +296,7 @@ func (c *Client) PushFiles(
 			go func() {
 				defer close(done)
 
-				file, err = pushZipFile(ftpC, f, filepath.Base(srcFile), dstDir, host.Host, allowOverwrite)
+				file, err = c.pushZipFile(ftpC, f, filepath.Base(srcFile), dstDir, host.Host, allowOverwrite)
 				if err == nil {
 					file.Close()
 				}
@@ -307,6 +313,8 @@ func (c *Client) PushFiles(
 				return "", err
 			}
 			defer session.Close()
+
+			c.startStep(host.Host, "unzipping "+filepath.Base(srcFile))
 
 			_, err = c.executeCmd(
 				session,
@@ -498,6 +506,10 @@ func (c *Client) executeCmd(session *ssh.Session, command string, host *Host) (s
 	var output []byte
 	for v := range out {
 		output = append(output, v...)
+
+		if c.OutputHandler != nil {
+			c.OutputHandler(host.Alias, v)
+		}
 	}
 
 	outputStr := string(output)
@@ -618,6 +630,20 @@ func WithCommandTimeout(timeout time.Duration) func(*Client) {
 func WithConcurrency(count int) func(*Client) {
 	return func(c *Client) {
 		c.Concurrency = count
+	}
+}
+
+// WithOutputHandler receives the output of the commands in real time.
+func WithOutputHandler(handler func(host string, data []byte)) func(*Client) {
+	return func(c *Client) {
+		c.OutputHandler = handler
+	}
+}
+
+// WithProgress receives the progress of the file transfers.
+func WithProgress(progress Progress) func(*Client) {
+	return func(c *Client) {
+		c.Progress = progress
 	}
 }
 
